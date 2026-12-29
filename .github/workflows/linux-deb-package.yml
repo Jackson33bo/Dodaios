@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-deb-package-${{ github.ref }}
+  group: linux-deb-package
   cancel-in-progress: false
 
 jobs:
@@ -35,10 +35,13 @@ jobs:
         shell: bash
         run: |
           if [ -f /etc/apt/apt-mirrors.txt ]; then
-            printf '%s\\n' 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+            printf '%s\n' 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
           fi
-          printf 'Acquire::Retries "2";\\nAcquire::http::Timeout "30";\\nAcquire::https::Timeout "30";\\n' \\
-            | sudo tee /etc/apt/apt.conf.d/99dodaios-build-network > /dev/null
+          cat <<'EOF' | sudo tee /etc/apt/apt.conf.d/99dodaios-build-network > /dev/null
+          Acquire::Retries "2";
+          Acquire::http::Timeout "30";
+          Acquire::https::Timeout "30";
+          EOF
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -68,20 +71,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          packages=(dist/installers/dodaios_*_amd64.deb)
-          if [ "${#packages[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one dodaios .deb; found ${#packages[@]}"
-            ls -lah dist/installers || true
-            exit 1
-          fi
-          package="${packages[0]}"
+          package="$(find dist/installers -maxdepth 1 -type f -name 'dodaios_*_amd64.deb' -print -quit)"
+          test -n "$package"
           test -s dodaios/ui/web/dist/index.html
           dpkg-deb --info "$package"
           dpkg-deb --contents "$package" | grep -F 'dodaios/ui/web/dist/index.html'
           sha256sum "$package" | tee dist/installers/SHA256SUMS.txt
           echo "Verified package: $package"
           du -h "$package"
+          test "$(find dist/installers -maxdepth 1 -type f -name 'dodaios_*_amd64.deb' | wc -l)" -eq 1
 
       - name: Upload the one complete Debian installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
